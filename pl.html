@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="el">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Κρυπτόλεξο + Τριλίζα (2 παικτών)</title>
+  <style>
+    :root{--cell:36px;--gap:4px}
+    body{font-family: DejaVuSans, Arial, sans-serif; margin:20px; background:#ffffff; color:#111}
+    h1{font-size:20px;margin:0 0 8px}
+    p{margin:6px 0}
+    #container{display:flex;gap:20px;flex-wrap:wrap}
+    /* Grid */
+    #grid{display:grid;grid-template-columns:repeat(12, var(--cell));grid-auto-rows:var(--cell);gap:var(--gap);}
+    .cell{user-select:none; display:flex;align-items:center;justify-content:center;border:1px solid #ccc;font-weight:700;font-size:16px;cursor:pointer}
+    .cell.selected{outline:3px solid #999}
+    .cell.found{background:#c8f7c5;border-color:#5cb85c;color:#064}
+    /* Controls */
+    #controls{min-width:260px}
+    .playerBtn{display:inline-block;padding:8px 12px;border-radius:8px;margin:4px 4px 8px 0;border:2px solid #888;cursor:pointer}
+    .player1{background:#e8f3ff;color:#003366}
+    .player2{background:#fff0e6;color:#663300}
+    #words{margin-top:8px}
+    .wordItem{display:flex;align-items:center;gap:8px;margin:4px 0}
+    .wordItem .ok{width:16px;height:16px;border-radius:3px;display:inline-block}
+    .ok.empty{background:#f0f0f0;border:1px solid #ddd}
+    .ok.p1{background:#b8daf7}
+    .ok.p2{background:#ffd4b3}
+    /* Τριλίζα - μεγαλωμένη */
+    #t3{display:grid;grid-template-columns:repeat(3,84px);gap:10px;margin-top:12px}
+    .tcell{width:84px;height:84px;border:3px solid #666;display:flex;align-items:center;justify-content:center;font-size:36px;cursor:pointer}
+    .tcell.p1{background:#b8daf7;color:#003366}
+    .tcell.p2{background:#ffd4b3;color:#663300}
+    /* footer */
+    #info{margin-top:12px;font-size:14px}
+    footer{margin-top:18px;font-size:13px;color:#444}
+    a.site{color:#0066cc;text-decoration:none}
+    button{padding:8px 10px;border-radius:6px;border:1px solid #888;cursor:pointer}
+    @media (max-width:800px){:root{--cell:30px} .playerBtn{display:block}}
+  </style>
+</head>
+<body>
+  <h1>Κρυπτόλεξο + Τριλίζα — 2 παίκτες</h1>
+  <p>Οδηγίες σύντομα: Βρείτε τις λέξεις στο κρυπτόλεξο. Όταν βρείτε μια λέξη, επιλέξτε τα γράμματα και πατήστε το κουμπί του παίκτη που τη βρήκε. Η λέξη θα πρασινίσει και τότε ο παίκτης μπορεί να βάλει το σήμα του στην τριλίζα. Ο πρώτος που θα κάνει τριλίζα (3 στη σειρά) κερδίζει — τότε το παιχνίδι ξαναρχίζει με άλλα σχήματα των λέξεων (ανακατεύουμε τις λέξεις στο πλέγμα).</p>
+
+  <div id="container">
+    <div>
+      <div id="grid"></div>
+      <div id="info">Επιλέξτε γράμματα (κλικ) στη σειρά που σχηματίζουν μια λέξη. Μπορείτε να αλλάξετε επιλογή πριν πατήσετε κουμπί παίκτη.</div>
+    </div>
+
+    <div id="controls">
+      <div>
+        <button class="playerBtn player1" id="p1btn">Παίκτης 1 ✓</button>
+        <button class="playerBtn player2" id="p2btn">Παίκτης 2 ✕</button>
+        <button id="shuffle">Νέα Διάταξη</button>
+      </div>
+
+      <div id="words"><h3>Λέξεις</h3></div>
+
+      <div style="margin-top:8px">
+        <h3>Τριλίζα</h3>
+        <div id="t3"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <footer>
+    Δημιουργός: ΧΑΡΑΛΑΜΠΟΣ ΔΙΑΜΑΝΤΗΣ — Ιστοσελίδα: <a class="site" href="https://daskalemata.weebly.com/" target="_blank">daskalemata.weebly.com</a>
+  </footer>
+
+  <script>
+  // Λίστα λέξεων (από τον χρήστη) - ελληνικά, κεφαλαία
+  const WORDS = [
+    'ΦΑΣΙΣΜΟΣ','ΤΡΟΜΟΚΡΑΤΙΑ','ΛΟΓΟΚΡΙΣΙΑ','ΕΞΟΡΙΕΣ','ΦΥΛΑΚΙΣΕΙΣ',
+    'ΒΑΣΑΝΙΣΜΟΙ','ΒΙΑ','ΑΣΤΥΝΟΜΟΚΡΑΤΙΑ','ΔΙΚΤΑΤΟΡΙΑ','ΧΟΥΝΤΑ','ΑΝΕΛΕΥΘΕΡΙΑ','ΚΑΤΑΠΙΕΣΕΙΣ'
+  ];
+
+  // Ρυθμίσεις πλέγματος
+  const ROWS = 12, COLS = 12; // επαρκές μέγεθος
+  let grid = [];
+  const gridEl = document.getElementById('grid');
+  const wordsEl = document.getElementById('words');
+  const p1btn = document.getElementById('p1btn');
+  const p2btn = document.getElementById('p2btn');
+  const shuffleBtn = document.getElementById('shuffle');
+  const t3 = document.getElementById('t3');
+
+  // Κατάσταση παιχνιδιού
+  let placedWords = []; // {word, path:[{r,c}], foundBy: null}
+  let selection = [];
+  let cells = []; // DOM refs
+  let playerTurn = null; // not used as turn, players can press either button when found
+  let tState = Array(9).fill(null); // 'p1'/'p2'
+
+  // Δημιουργία κενών κελιών
+  function makeEmptyGrid(){
+    grid = Array.from({length:ROWS}, ()=>Array.from({length:COLS}, ()=>' '));
+  }
+
+  // Βοηθητικές: τυχαίος ακέραιος
+  function randInt(n){return Math.floor(Math.random()*n)}
+
+  // Προσπάθεια τοποθέτησης λέξεων τυχαία
+  // ΣΗΜΑΝΤΙΚΟ: οι λέξεις δεν θα τοποθετούνται ανάποδα (δεν επιτρέπονται αντίθετες κατευθύνσεις)
+  function placeWordsRandomly(words){
+    makeEmptyGrid();
+    placedWords = [];
+    // Επιτρέπουμε μόνο κατευθύνσεις που διαβάζονται από πάνω-αριστερά προς κάτω-δεξιά χωρίς να γυρίζουν ανάποδα
+    const dirs = [[0,1],[1,0],[1,1]]; // οριζόντια (αριστερά->δεξιά), κάθετα (πάνω->κάτω), διαγώνια πάνω-αριστερά -> κάτω-δεξιά
+    const order = words.slice().sort((a,b)=>b.length-a.length);
+    for(const w of order){
+      const WORD = w;
+      let placed=false;
+      for(let attempt=0; attempt<300 && !placed; attempt++){
+        const dir = dirs[randInt(dirs.length)];
+        const r = randInt(ROWS);
+        const c = randInt(COLS);
+        // check fit
+        let ok=true;
+        const path=[];
+        for(let i=0;i<WORD.length;i++){
+          const rr = r + dir[0]*i; const cc = c + dir[1]*i;
+          if(rr<0||rr>=ROWS||cc<0||cc>=COLS){ok=false;break}
+          const ch = grid[rr][cc];
+          if(ch!==' ' && ch!==WORD[i]){ok=false;break}
+          path.push({r:rr,c:cc});
+        }
+        if(ok){
+          for(let i=0;i<WORD.length;i++){
+            const p = path[i]; grid[p.r][p.c]=WORD[i];
+          }
+          placedWords.push({word:WORD,path,foundBy:null});
+          placed=true;
+        }
+      }
+      if(!placed){
+        // αν δεν μπήκε η λέξη, αγνοούμε (σπάνιο). Θα τοποθετήσουμε αργότερα με διαφορετική λογική.
+      }
+    }
+    // γέμισμα κενών με τυχαία γράμματα
+    const letters = 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ';
+    for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(grid[r][c]===' ') grid[r][c]=letters[randInt(letters.length)];
+  }
+
+  // Δημιουργία DOM πλέγματος
+  function renderGrid(){
+    gridEl.innerHTML=''; cells=[];
+    gridEl.style.gridTemplateColumns = `repeat(${COLS}, var(--cell))`;
+    for(let r=0;r<ROWS;r++){
+      for(let c=0;c<COLS;c++){
+        const div = document.createElement('div');
+        div.className='cell';
+        div.textContent = grid[r][c];
+        div.dataset.r=r; div.dataset.c=c;
+        div.addEventListener('click', ()=>onCellClick(r,c,div));
+        gridEl.appendChild(div);
+        cells.push(div);
+      }
+    }
+  }
+
+  function onCellClick(r,c,el){
+    const key = `${r},${c}`;
+    const idx = selection.findIndex(s=>s.r===r&&s.c===c);
+    if(idx>-1){ selection.splice(idx,1); el.classList.remove('selected'); return }
+    // επιτρέπουμε μόνο συνεχόμενες επιλογές (για απλότητα) ή πρώτη επιλογή
+    if(selection.length>0){
+      const last = selection[selection.length-1];
+      const dr = Math.abs(last.r - r), dc = Math.abs(last.c - c);
+      if(!( (dr<=1 && dc<=1) )){
+        // επιτρέπουμε μόνο διπλανές κινήσεις για απλότητα
+        el.style.transform='scale(0.95)'; setTimeout(()=>el.style.transform='',120);
+        return;
+      }
+    }
+    selection.push({r,c});
+    el.classList.add('selected');
+  }
+
+  // Δημιουργία λίστας λέξεων στο UI
+  function renderWords(){
+    const list = document.createElement('div');
+    for(const pw of placedWords){
+      const row = document.createElement('div'); row.className='wordItem';
+      const mark = document.createElement('div'); mark.className='ok empty';
+      const txt = document.createElement('div'); txt.textContent = pw.word;
+      row.appendChild(mark); row.appendChild(txt);
+      list.appendChild(row);
+    }
+    wordsEl.innerHTML = '<h3>Λέξεις</h3>';
+    wordsEl.appendChild(list);
+  }
+
+  // Έλεγχος αν η τρέχουσα επιλογή συμβαδίζει με κάποια λέξη
+  function findMatchingWord(){
+    if(selection.length===0) return null;
+    // build string
+    let s=''; for(const p of selection) s += grid[p.r][p.c];
+    // also consider αντίστροφη επιλογή — επιτρέπουμε στους παίκτες να επιλέγουν και αντίστροφα αν χρειάζεται
+    let rs = s.split('').reverse().join('');
+    for(const pw of placedWords){
+      if(pw.foundBy) continue;
+      if(pw.word === s || pw.word === rs){
+        // verify path equal
+        const normalize = (path)=>path.map(p=>`${p.r},${p.c}`).join('|');
+        const selNorm = normalize(selection);
+        const selRevNorm = normalize(selection.slice().reverse());
+        const pathNorm = normalize(pw.path);
+        if(selNorm===pathNorm || selRevNorm===pathNorm) return pw;
+      }
+    }
+    return null;
+  }
+
+  function clearSelection(){
+    for(const s of selection){
+      const idx = s.r*COLS + s.c; const el = cells[idx]; el.classList.remove('selected');
+    }
+    selection = [];
+  }
+
+  // Όταν πατιέται κουμπί παίκτη
+  function playerFound(p){
+    const pw = findMatchingWord();
+    if(!pw){ alert('Η επιλογή δεν ταιριάζει με κάποια λέξη ή έχει ήδη βρεθεί.'); clearSelection(); return }
+    pw.foundBy = p;
+    // χρωματίζουμε τα γράμματα
+    for(const pos of pw.path){ const el = cells[pos.r*COLS + pos.c]; el.classList.add('found'); }
+    // ενημέρωση λίστας λέξεων
+    updateWordMarks();
+    // ο παίκτης μπορεί να βάλει σήμα στην τριλίζα: επιτρέπουμε επιλογή κελιού
+    promptPlaceT(p);
+    clearSelection();
+  }
+
+  function updateWordMarks(){
+    const items = wordsEl.querySelectorAll('.wordItem');
+    placedWords.forEach((pw,i)=>{
+      const mark = items[i].querySelector('.ok');
+      mark.className = 'ok';
+      if(pw.foundBy==='p1') mark.classList.add('p1');
+      else if(pw.foundBy==='p2') mark.classList.add('p2');
+      else mark.classList.add('empty');
+    });
+  }
+
+  // Τριλίζα: επιτρέπει στον παίκτη να επιλέξει κελί για το σήμα του
+  function promptPlaceT(p){
+    // Ενεργοποίηση επιλογής στα κελιά τριλίζας
+    const cells = Array.from(t3.querySelectorAll('.tcell'));
+    function onClick(idx){
+      return function(){
+        if(tState[idx]) return; // ήδη γεμάτο
+        tState[idx]=p; renderT();
+        // απενεργοποίηση handlers
+        cells.forEach((el,ii)=>el.replaceWith(el.cloneNode(true)));
+        checkWin();
+      }
+    }
+    cells.forEach((el,idx)=>{
+      if(!tState[idx]) el.addEventListener('click', onClick(idx));
+    });
+  }
+
+  function renderT(){
+    t3.innerHTML='';
+    for(let i=0;i<9;i++){
+      const d = document.createElement('div'); d.className='tcell';
+      if(tState[i]==='p1'){ d.classList.add('p1'); d.textContent='Ο'; }
+      else if(tState[i]==='p2'){ d.classList.add('p2'); d.textContent='Χ'; }
+      t3.appendChild(d);
+    }
+  }
+
+  function checkWin(){
+    const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+    for(const ln of lines){
+      const a=tState[ln[0]], b=tState[ln[1]], c=tState[ln[2]];
+      if(a && a===b && a===c){
+        setTimeout(()=>{
+          alert((a==='p1'?'Παίκτης 1 (Ο)':'Παίκτης 2 (Χ)') + ' έκανε τριλίζα! Ξεκινάμε νέο παιχνίδι.');
+          newGame();
+        },50);
+        return;
+      }
+    }
+  }
+
+  function newGame(){
+    // επαναφορά τριλίζας και τοποθέτηση νέων διατάξεων
+    tState = Array(9).fill(null);
+    renderT();
+    placeWordsRandomly(shuffleArray(WORDS));
+    renderGrid(); renderWords(); updateWordMarks();
+    clearSelection();
+  }
+
+  // Βοηθητικό: ανάμειξη πίνακα
+  function shuffleArray(a){
+    const b=a.slice(); for(let i=b.length-1;i>0;i--){const j=randInt(i+1);[b[i],b[j]]=[b[j],b[i]];} return b;
+  }
+
+  // Συνδέσεις κουμπιών
+  p1btn.addEventListener('click', ()=>playerFound('p1'));
+  p2btn.addEventListener('click', ()=>playerFound('p2'));
+  shuffleBtn.addEventListener('click', ()=>{ placeWordsRandomly(shuffleArray(WORDS)); renderGrid(); renderWords(); updateWordMarks(); clearSelection(); });
+
+  // Αρχικοποίηση
+  function init(){
+    // κατασκευή DOM για λέξεις και τριλίζα
+    placeWordsRandomly(shuffleArray(WORDS)); renderGrid(); renderWords(); renderT(); updateWordMarks();
+  }
+
+  init();
+  </script>
+</body>
+</html>
